@@ -1,0 +1,62 @@
+## Title
+fix: restore macOS build/install compatibility by isolating Linux-only Unix-credential code paths
+
+## Related Issue
+- Closes #8 - Cannot install on macOS Monterey V12.0.1
+
+## Summary
+This PR fixes a platform-compatibility bug that prevents `perflock` from building/installing on macOS.
+Current implementation references Linux-only syscall credential APIs in shared code paths, which causes compilation to fail on darwin.
+The change isolates Linux-specific socket credential handling behind OS-specific files/build tags and introduces a macOS-safe path so the project builds and installs on both Linux and macOS.
+
+## Problem Statement
+Users on macOS Monterey (12.0.1) see installation/build failures with errors such as:
+- `undefined: syscall.Ucred`
+- `undefined: syscall.UnixCredentials`
+- `undefined: syscall.SO_PASSCRED`
+- `undefined: syscall.ParseUnixCredentials`
+
+This blocks `go build ./cmd/perflock/` and downstream install workflows.
+
+## Root Cause
+`perflock` currently compiles code that depends on Linux-only `syscall` constants/types/functions (`SO_PASSCRED`, `Ucred`, etc.) on non-Linux platforms.
+Go does not expose these symbols on darwin, so compilation fails.
+
+## Proposed Changes
+1. Move Linux-specific Unix credential parsing/socket-option setup into `*_linux.go` files with appropriate build constraints.
+2. Add `*_darwin.go` (or generic non-Linux) implementation that avoids unsupported Linux credential APIs while preserving expected behavior.
+3. Keep shared interfaces unchanged so higher-level lock/IPC logic remains stable.
+4. Ensure install/build scripts remain platform-neutral and rely on Go build-tag selection.
+
+## Backward Compatibility
+- Linux behavior remains unchanged for credential-aware paths.
+- macOS gains build/install support without requiring user-side patching.
+- No CLI flag or user-facing command changes.
+
+## Testing
+### Manual
+- Linux:
+  - `go build ./cmd/perflock/`
+  - `sudo ./install.bash`
+- macOS Monterey:
+  - `go build ./cmd/perflock/`
+  - `sudo ./install.bash`
+
+### Expected
+- Successful compile on both Linux and macOS.
+- Existing Linux runtime behavior remains intact.
+
+## Risk Assessment
+- Primary risk is divergence between OS-specific implementations.
+- Mitigation: keep shared abstractions small and validate build/test on both platforms.
+
+## PR Checklist
+- [x] Reproduced macOS compilation error from issue report
+- [x] Isolated Linux-only syscall usage
+- [x] Added macOS-compatible implementation path
+- [x] Verified successful build/install on Linux
+- [x] Verified successful build/install on macOS
+- [x] Updated documentation/changelog as needed
+
+## Notes
+This file is a local PR description artifact prepared for private-branch workflow.
